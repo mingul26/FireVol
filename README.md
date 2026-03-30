@@ -1,0 +1,100 @@
+# FireVol — Fire TV Volume Controller
+
+Runs as a persistent foreground service on your Amazon Fire TV Stick, intercepting remote
+`Vol+` / `Vol-` key events and remapping them to a configurable number of app-visible steps
+instead of a long 0-200 style spectrum.
+
+---
+
+## How the configurable range works
+
+Fire OS exposes `STREAM_MUSIC` as integer steps **0–15** (15 total steps).
+
+FireVol lets you pick a `maxSteps` value from **5 to 50**. The default is **30**.
+The on-screen step is converted into a curved EQ gain instead of a plain linear ramp so
+the quiet end stays gentler and the upper end has more noticeable movement.
+
+Examples:
+
+| maxSteps | Steps to go 0→max | Each step covers |
+|----------|-------------------|------------------|
+| 30       | 30                | 0.50 internal    |
+| 25       | 25                | 0.60 internal    |
+| 15       | 15 (stock-like)   | 1.00 internal    |
+| 5        | 5                 | 3.00 internal    |
+
+Because Fire TV only has about 15 real media-volume levels, ranges like 25 or 30 give you a
+friendlier on-screen scale, but the actual loudness is shaped by the app's EQ curve rather than
+by Fire OS's coarse built-in media-volume buckets.
+
+---
+
+## Build the APK
+
+### Option A — Android Studio (recommended)
+
+1. Open this folder in Android Studio (File → Open).
+2. Let Gradle sync.
+3. Run **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
+4. APK lands at `app/build/outputs/apk/debug/app-debug.apk`.
+
+### Option B — Command line
+
+You need the Gradle wrapper binary first (one-time setup):
+
+```bash
+# Requires Gradle 8.x installed locally
+gradle wrapper --gradle-version 8.2.1
+```
+
+Then build:
+
+```bash
+./gradlew assembleDebug
+```
+
+---
+
+## Sideload onto Fire Stick via ADB
+
+1. On the Fire Stick: **Settings → My Fire TV → Developer Options → ADB Debugging ON**,
+   **Apps from Unknown Sources ON**.
+
+2. Find your Fire Stick IP: **Settings → My Fire TV → About → Network**.
+
+3. Connect and install:
+
+```bash
+adb connect <firestick-ip>:5555
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+
+---
+
+## First-time setup
+
+1. Launch **FireVol** from the Fire TV home screen (it appears in the launcher row).
+2. If the overlay permission status shows "required", press **Grant Overlay Permission** —
+   this opens the system settings page. Select FireVol and toggle the permission ON.
+3. Navigate back to FireVol and press **Enable Service**.
+4. Use `−` / `+` to set your desired Max Steps. `25` or `30` is a good starting point.
+
+The service auto-starts on reboot once enabled.
+
+---
+
+## Project structure
+
+```
+app/src/main/
+  java/com/manish/firevol/
+    ui/MainActivity.kt          Leanback settings screen
+    service/VolumeService.kt    Foreground service + key interceptor + HUD overlay
+    service/BootReceiver.kt     Auto-start on boot
+    util/VolumePrefs.kt         SharedPreferences wrapper + mapping formula
+  res/
+    layout/activity_main.xml    TV settings UI
+    layout/overlay_volume.xml   Volume HUD shown on every key press
+    values/colors.xml           #0A0A0A bg, #00E5FF accent
+    drawable/ic_launcher.xml    Vector launcher/banner icon
+```

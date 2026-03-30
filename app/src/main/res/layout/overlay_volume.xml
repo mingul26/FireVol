@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overlayRoot"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:background="@android:color/transparent"
+    android:clipChildren="false"
+    android:clipToPadding="false">
+
+    <LinearLayout
+        android:id="@+id/overlayPanel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="end|center_vertical"
+        android:orientation="vertical"
+        android:gravity="center_horizontal"
+        android:background="@drawable/overlay_volume_panel"
+        android:elevation="8dp">
+
+        <LinearLayout
+            android:id="@+id/overlayContent"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:gravity="center_horizontal">
+
+            <FrameLayout
+                android:id="@+id/progressArea"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="0.68"
+                android:foregroundGravity="center">
+
+                <FrameLayout
+                    android:id="@+id/progressFrame"
+                    android:layout_width="1dp"
+                    android:layout_height="1dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/overlay_meter_track">
+
+                    <View
+                        android:id="@+id/progressFill"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_gravity="bottom"
+                        android:background="@drawable/overlay_meter_fill" />
+                </FrameLayout>
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/stepArea"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="0.32">
+
+                <TextView
+                    android:id="@+id/tvStep"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:includeFontPadding="true"
+                    android:text="7"
+                    android:textColor="#FFFFFF"
+                    android:textStyle="bold"
+                    android:lineSpacingExtra="0sp" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+</FrameLayout>

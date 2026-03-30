@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FireVol</string>
+    <string name="grant_overlay_permission">Grant Overlay Permission</string>
+    <string name="accessibility_service_description">Intercepts Fire TV remote volume keys and remaps them to a configurable app step range such as 25 or 30 steps.</string>
+</resources>

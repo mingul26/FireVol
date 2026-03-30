@@ -1,0 +1,34 @@
+# Local machine config — never commit
+local.properties
+
+# Build outputs
+build/
+app/build/
+.gradle/
+gradle/wrapper/gradle-wrapper.jar
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.iws
+*.ipr
+captures/
+.externalNativeBuild/
+.cxx/
+*.ap_
+
+# Claude Code local config
+.claude/
+
+# Internal planning notes
+plan.txt
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Keystore / signing (never commit secrets)
+*.jks
+*.keystore
+keystore.properties
+release.properties
