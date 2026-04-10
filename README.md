@@ -70,17 +70,26 @@ adb connect <firestick-ip>:5555
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
+Or install and launch the app in one step:
+
+```bash
+./gradlew installDebugAndLaunch
+```
+
 ---
 
 ## First-time setup
 
 1. Launch **FireVol** from the Fire TV home screen (it appears in the launcher row).
-2. If the overlay permission status shows "required", press **Grant Overlay Permission** —
-   this opens the system settings page. Select FireVol and toggle the permission ON.
+2. If the overlay permission status shows "required", press **Grant Overlay Permission**.
+   FireVol first tries the system overlay page; on Fire TV builds that hide it, the button
+   opens FireVol's app settings instead. Enable **Display over other apps** / **Appear on top**
+   there if the toggle is available.
 3. Navigate back to FireVol and press **Enable Service**.
 4. Use `−` / `+` to set your desired Max Steps. `25` or `30` is a good starting point.
 
-The service auto-starts on reboot once enabled.
+The service auto-starts on reboot once enabled. If your Fire TV build never exposes the
+overlay toggle, FireVol still works and falls back to toast-based feedback instead of the HUD.
 
 ---
 

@@ -1,6 +1,7 @@
 package com.manish.firevol.ui
 
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
@@ -95,12 +96,73 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openOverlaySettings() {
-        try {
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-            )
+        if (Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Overlay permission is already granted.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val packageUri = Uri.parse("package:$packageName")
+        var sawDummyOverlayHandler = false
+        for (intent in buildOverlaySettingsIntents(packageUri)) {
+            val resolved = intent.resolveActivity(packageManager) ?: continue
+            if (isDummySettingsHandler(resolved)) {
+                sawDummyOverlayHandler = true
+                continue
+            }
+            if (startSettingsActivity(intent)) return
+        }
+
+        if (sawDummyOverlayHandler) {
+            Toast.makeText(
+                this,
+                "This Fire TV build does not expose a direct overlay page. Open FireVol in Settings and look for 'Display over other apps' or 'Appear on top'.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+
+        for (intent in buildFallbackSettingsIntents(packageUri)) {
+            if (startSettingsActivity(intent)) return
+        }
+
+        Toast.makeText(
+            this,
+            "Unable to open overlay settings. Please enable display over other apps for FireVol from system settings.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    private fun isDummySettingsHandler(component: ComponentName): Boolean {
+        return component.className.contains("CTSDummyIntentHandler", ignoreCase = true)
+    }
+
+    private fun buildOverlaySettingsIntents(packageUri: Uri): List<Intent> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return emptyList()
+        return buildList {
+            // Android 11+ ignores the package URI and shows the top-level overlay page.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                add(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, packageUri))
+            }
+            add(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+        }
+    }
+
+    private fun buildFallbackSettingsIntents(packageUri: Uri): List<Intent> {
+        return listOf(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri),
+            Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+    }
+
+    private fun startSettingsActivity(intent: Intent): Boolean {
+        intent.resolveActivity(packageManager) ?: return false
+        return try {
+            startActivity(intent)
+            true
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "Permission is already granted on this device.", Toast.LENGTH_LONG).show()
+            false
+        } catch (_: SecurityException) {
+            false
         }
     }
 
@@ -139,17 +201,38 @@ class MainActivity : AppCompatActivity() {
         tvRangeHint.text = "Adjust between ${VolumePrefs.MIN_STEPS} and ${VolumePrefs.MAX_STEPS} steps. 25 or 30 works well for finer control."
 
         val ratio = if (maxSteps > 0) rawMax.toDouble() / maxSteps else 0.0
-        tvMapping.text = "Each app step spans about ${"%.2f".format(ratio)} raw Fire TV levels, with in-between DSP smoothing"
+        tvMapping.text = "The full Fire TV volume range is spread across $maxSteps app steps (about ${"%.2f".format(ratio)} raw levels per step)"
         tvAudioRoute.text = if (am.isVolumeFixed) {
             "Audio route: fixed-volume HDMI output. FireVol can show steps, but it cannot attenuate the sound on this route."
         } else {
-            "Audio route: app-adjustable. FireVol maps your chosen range onto the Fire TV media volume."
+            "Audio route: app-adjustable. Vol+/- moves one configured step at a time across the full Fire TV media-volume range."
         }
         tvSystemVolume.text = "Underlying Fire TV volume: $rawCurrent / $rawMax"
 
+        val hasDirectOverlayRoute = hasDirectOverlaySettingsHandler()
+        val hasFallbackOverlayRoute = hasFallbackOverlaySettingsHandler()
         btnOverlayPermission.text = if (Settings.canDrawOverlays(this))
             "Overlay Permission: Granted"
-        else
+        else if (hasDirectOverlayRoute)
             "Grant Overlay Permission"
+        else if (hasFallbackOverlayRoute)
+            "Open App Settings for Overlay"
+        else
+            "Overlay Permission: Unavailable"
+    }
+
+    private fun hasDirectOverlaySettingsHandler(): Boolean {
+        val packageUri = Uri.parse("package:$packageName")
+        return buildOverlaySettingsIntents(packageUri).any { intent ->
+            val resolved = intent.resolveActivity(packageManager) ?: return@any false
+            !isDummySettingsHandler(resolved)
+        }
+    }
+
+    private fun hasFallbackOverlaySettingsHandler(): Boolean {
+        val packageUri = Uri.parse("package:$packageName")
+        return buildFallbackSettingsIntents(packageUri).any { intent ->
+            intent.resolveActivity(packageManager) != null
+        }
     }
 }

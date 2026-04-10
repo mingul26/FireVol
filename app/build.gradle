@@ -38,3 +38,23 @@ dependencies {
     implementation 'androidx.preference:preference:1.2.1'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
 }
+
+def adbExecutable = new File(android.sdkDirectory, 'platform-tools/adb').absolutePath
+
+tasks.register('launchDebugMainActivity', Exec) {
+    group = 'install'
+    description = 'Launches MainActivity on the connected device.'
+    executable adbExecutable
+    args 'shell', 'am', 'start', '-n',
+        "${android.defaultConfig.applicationId}/.ui.MainActivity"
+}
+
+tasks.named('launchDebugMainActivity') {
+    mustRunAfter 'installDebug'
+}
+
+tasks.register('installDebugAndLaunch') {
+    group = 'install'
+    description = 'Installs the debug APK on the connected device and launches MainActivity.'
+    dependsOn 'installDebug', 'launchDebugMainActivity'
+}

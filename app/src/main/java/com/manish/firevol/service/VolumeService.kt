@@ -30,21 +30,22 @@ import androidx.core.app.NotificationCompat
 import com.manish.firevol.R
 import com.manish.firevol.ui.MainActivity
 import com.manish.firevol.util.VolumePrefs
+import java.util.ArrayDeque
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.pow
 class VolumeService : Service() {
 
     companion object {
         const val CHANNEL_ID = "firevol_channel"
         const val NOTIF_ID   = 1
         private const val TAG = "FireVol"
+        private const val FULL_MUTE_GAIN_DB = -100f
+        private const val FULL_RANGE_EQ_ATTENUATION_MB = -1200
 
         private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
         private const val EXTRA_STREAM_TYPE     = "android.media.EXTRA_VOLUME_STREAM_TYPE"
         private const val EXTRA_NEW_VOL         = "android.media.EXTRA_VOLUME_STREAM_VALUE"
         private const val EXTRA_PREV_VOL        = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
-        private const val PERCEPTUAL_CURVE_POWER = 1.8f
     }
 
     private lateinit var prefs: VolumePrefs
@@ -52,10 +53,11 @@ class VolumeService : Service() {
     private lateinit var wm: WindowManager
 
     private val handler = Handler(Looper.getMainLooper())
-    private var ignoredSystemVolume: Int? = null
+    private val ignoredSystemVolumes = ArrayDeque<Int>()
+    private val clearIgnoredSystemVolumes = Runnable { ignoredSystemVolumes.clear() }
 
-    // Equalizer on global output mix (session 0) — applies gain BEFORE the audio
-    // reaches HDMI hardware, completely outside Fire OS's blocked volume API path.
+    // Equalizer on global output mix (session 0) — fills in the extra sub-steps
+    // between Fire TV's coarse native volume buckets.
     private var eq: Equalizer? = null
 
     // DynamicsProcessing (API 28+) used solely for step-0 silence: setInputGainAllChannelsTo(-100f)
@@ -77,8 +79,10 @@ class VolumeService : Service() {
             val newVol  = intent.getIntExtra(EXTRA_NEW_VOL,  -1)
             val prevVol = intent.getIntExtra(EXTRA_PREV_VOL, -1)
             if (newVol < 0 || prevVol < 0 || newVol == prevVol) return
-            if (ignoredSystemVolume == newVol) {
-                ignoredSystemVolume = null
+            if (ignoredSystemVolumes.removeFirstOccurrence(newVol)) {
+                if (ignoredSystemVolumes.isEmpty()) {
+                    handler.removeCallbacks(clearIgnoredSystemVolumes)
+                }
                 Log.d(TAG, "broadcast: ignoring app-forced raw volume change to $newVol")
                 return
             }
@@ -175,17 +179,17 @@ class VolumeService : Service() {
     }
 
     /**
-     * Maps [step] (0..maxSteps) onto the real Fire TV music-stream range and uses
-     * EQ attenuation to create smaller sub-steps between the underlying integer
-     * system-volume buckets.
+     * Spreads [step] (0..maxSteps) linearly across the real Fire TV music-stream
+     * range and uses a small DSP trim to create extra sub-steps between the
+     * underlying integer system-volume buckets when the configured range is
+     * larger than the raw device range.
      */
     private fun applyVolume(step: Int, maxSteps: Int) {
         if (maxSteps <= 0) return
         val clamped  = step.coerceIn(0, maxSteps)
         val rawMax = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val fraction = clamped.toFloat() / maxSteps
-        val perceptualFraction = perceivedLoudnessFraction(fraction)
-        val exactRawPosition = perceptualFraction * rawMax
+        val exactRawPosition = fraction * rawMax
         val rawFloor = floor(exactRawPosition).toInt().coerceIn(0, rawMax)
         // For sub-max steps, cap rawTarget one below the hardware ceiling so that
         // a volume-up press always produces a detectable broadcast (the system can't
@@ -200,58 +204,72 @@ class VolumeService : Service() {
 
         setRawSystemVolume(rawTarget)
 
-        // True silence at step 0 via DynamicsProcessing input gain (API 28+).
-        // AudioManager mute APIs are blocked by Fire OS on HDMI streams.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try { dp?.setInputGainAllChannelsTo(if (clamped == 0) -100f else 0f) } catch (_: Exception) {}
-        }
-
-        val equalizer = eq ?: run {
-            Log.w(TAG, "EQ not available; only mute/unmute applied")
-            return
-        }
-
-        val minMb = equalizer.bandLevelRange[0].toInt()  // typically -1500 mB = -15 dB
-        val shapedFraction = shapedVolumeFraction(bucketFraction)
-        // Inside each raw system-volume bucket, EQ attenuation fills the gap
-        // between the previous whole-number level and the next one.
-        val gainMb = if (clamped == 0) {
-            minMb.toShort()
+        val gainDb = if (clamped == 0) {
+            FULL_MUTE_GAIN_DB
         } else {
-            (minMb * (1f - shapedFraction)).toInt().toShort()
+            0f
         }
 
-        for (b in 0 until equalizer.numberOfBands) {
-            try { equalizer.setBandLevel(b.toShort(), gainMb) } catch (_: Exception) {}
+        // DynamicsProcessing is used for true mute only. On this Fire TV build,
+        // large non-mute loudness changes are more reliable through Equalizer.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try { dp?.setInputGainAllChannelsTo(gainDb) } catch (_: Exception) {}
+        }
+
+        val equalizer = eq
+        var gainMb = 0
+        if (equalizer != null) {
+            val minMb = equalizer.bandLevelRange[0].toInt()  // typically -1500 mB = -15 dB
+            val fullRangeMinMb = minMb.coerceAtLeast(FULL_RANGE_EQ_ATTENUATION_MB)
+            val appliedGainMb = when {
+                clamped == 0 -> minMb.toShort()
+                else -> (fullRangeMinMb * (1f - fraction)).toInt().toShort()
+            }
+
+            for (b in 0 until equalizer.numberOfBands) {
+                try { equalizer.setBandLevel(b.toShort(), appliedGainMb) } catch (_: Exception) {}
+            }
+            gainMb = appliedGainMb.toInt()
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || dp == null) {
+            Log.w(TAG, "No Equalizer available; only raw volume changes and mute will apply")
         }
         Log.d(
             TAG,
-            "applyVolume: step=$clamped/$maxSteps fraction=$fraction perceptualFraction=$perceptualFraction raw=$rawTarget/$rawMax ceiling=$rawCeiling exact=$exactRawPosition floor=$rawFloor bucketFraction=$bucketFraction shapedFraction=$shapedFraction gainMb=$gainMb muted=${clamped==0}"
+            "applyVolume: step=$clamped/$maxSteps fraction=$fraction raw=$rawTarget/$rawMax ceiling=$rawCeiling exact=$exactRawPosition floor=$rawFloor bucketFraction=$bucketFraction gainDb=$gainDb gainMb=$gainMb muted=${clamped==0}"
         )
     }
 
     private fun setRawSystemVolume(target: Int) {
-        val clampedTarget = target.coerceAtLeast(0)
-        val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val rawMax = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(0)
+        val clampedTarget = target.coerceIn(0, rawMax)
+        var current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         if (current == clampedTarget) return
 
-        ignoredSystemVolume = clampedTarget
+        handler.removeCallbacks(clearIgnoredSystemVolumes)
+        ignoredSystemVolumes.clear()
         try {
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, clampedTarget, 0)
+            while (current != clampedTarget) {
+                val direction = if (clampedTarget > current) {
+                    AudioManager.ADJUST_RAISE
+                } else {
+                    AudioManager.ADJUST_LOWER
+                }
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
+                val updated = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                if (updated == current) {
+                    Log.w(TAG, "setRawSystemVolume: adjust ignored at raw=$current target=$clampedTarget")
+                    break
+                }
+                ignoredSystemVolumes.addLast(updated)
+                current = updated
+            }
+            if (ignoredSystemVolumes.isNotEmpty()) {
+                handler.postDelayed(clearIgnoredSystemVolumes, 750)
+            }
         } catch (e: Exception) {
-            ignoredSystemVolume = null
+            ignoredSystemVolumes.clear()
             Log.w(TAG, "setRawSystemVolume failed", e)
         }
-    }
-
-    private fun shapedVolumeFraction(fraction: Float): Float {
-        val clamped = fraction.coerceIn(0f, 1f)
-        return clamped * clamped * (3f - (2f * clamped))
-    }
-
-    private fun perceivedLoudnessFraction(fraction: Float): Float {
-        val clamped = fraction.coerceIn(0f, 1f)
-        return clamped.pow(PERCEPTUAL_CURVE_POWER)
     }
 
     // -------------------------------------------------------------------------
