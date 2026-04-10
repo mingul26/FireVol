@@ -11,8 +11,9 @@ instead of a long 0-200 style spectrum.
 Fire OS exposes `STREAM_MUSIC` as integer steps **0–15** (15 total steps).
 
 FireVol lets you pick a `maxSteps` value from **5 to 50**. The default is **30**.
-The on-screen step is converted into a curved EQ gain instead of a plain linear ramp so
-the quiet end stays gentler and the upper end has more noticeable movement.
+FireVol spreads the full underlying Fire TV volume range across that many user-visible
+steps. When you choose more steps than Fire TV exposes natively, the app keeps the same
+0→max volume span and uses EQ attenuation to fill in the in-between presses.
 
 Examples:
 
@@ -24,8 +25,9 @@ Examples:
 | 5        | 5                 | 3.00 internal    |
 
 Because Fire TV only has about 15 real media-volume levels, ranges like 25 or 30 give you a
-friendlier on-screen scale, but the actual loudness is shaped by the app's EQ curve rather than
-by Fire OS's coarse built-in media-volume buckets.
+larger on-screen range while still covering the same full system-volume span. Each `Vol+` / `Vol-`
+press moves one configured app step, and FireVol smooths the extra sub-steps between Fire OS's
+coarser built-in media-volume buckets.
 
 ---
 
@@ -40,17 +42,16 @@ by Fire OS's coarse built-in media-volume buckets.
 
 ### Option B — Command line
 
-You need the Gradle wrapper binary first (one-time setup):
-
-```bash
-# Requires Gradle 8.x installed locally
-gradle wrapper --gradle-version 8.2.1
-```
-
-Then build:
+The Gradle wrapper is checked into the repo, so you can build directly:
 
 ```bash
 ./gradlew assembleDebug
+```
+
+If you ever need to refresh the wrapper itself, regenerate it with a local Gradle install:
+
+```bash
+gradle wrapper --gradle-version 9.3.1
 ```
 
 ---

@@ -1,11 +1,11 @@
 # Local machine config — never commit
 local.properties
+gradle/gradle-daemon-jvm.properties
 
 # Build outputs
 build/
 app/build/
 .gradle/
-gradle/wrapper/gradle-wrapper.jar
 
 # Android Studio / IntelliJ
 .idea/
